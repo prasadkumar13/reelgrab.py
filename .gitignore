@@ -1,0 +1,19 @@
+# Downloaded media
+downloads/
+
+# Archive files
+reelgrab_archive.txt
+*.archive
+*_archive.txt
+archives/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
