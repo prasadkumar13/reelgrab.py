@@ -1,11 +1,12 @@
 # Downloaded media
 downloads/
 
-# Archive files
+# Archive & cookie files
 reelgrab_archive.txt
 *.archive
 *_archive.txt
 archives/
+cookies.txt
 
 # Python artifacts
 __pycache__/

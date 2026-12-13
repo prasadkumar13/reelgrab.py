@@ -38,6 +38,7 @@ from yt_dlp.utils import DownloadError
 BASE_DIR = Path(__file__).resolve().parent
 DOWNLOADS_DIR = BASE_DIR / "downloads"
 ARCHIVE_FILE = BASE_DIR / "reelgrab_archive.txt"
+COOKIES_FILE = BASE_DIR / "cookies.txt"
 
 DEFAULT_POST_LIMIT = 12
 MIN_PAUSE_SECONDS = 5.0
@@ -132,7 +133,7 @@ def _best_ytdlp_format() -> str:
 
 def _build_ydl_options(
     outtmpl: str | None = None,
-    use_chrome_cookies: bool = False,
+    cookie_source: str | None = None,
     logger: _SilentYDLLogger | None = None,
 ) -> dict:
     """Build consistent yt-dlp options."""
@@ -148,8 +149,10 @@ def _build_ydl_options(
     }
     if outtmpl:
         opts["outtmpl"] = outtmpl
-    if use_chrome_cookies:
+    if cookie_source == "chrome":
         opts["cookiesfrombrowser"] = ("chrome",)
+    elif cookie_source == "file":
+        opts["cookiefile"] = str(COOKIES_FILE)
     return opts
 
 
@@ -208,7 +211,7 @@ def _download_ytdlp_entry(
     entry: dict,
     user_dir: Path,
     stem: str,
-    use_chrome_cookies: bool,
+    cookie_source: str | None,
 ) -> Path:
     """Download one yt-dlp entry (video via yt-dlp or photo via best thumbnail)."""
     if entry.get("formats"):
@@ -216,7 +219,7 @@ def _download_ytdlp_entry(
         logger = _SilentYDLLogger()
         opts = _build_ydl_options(
             outtmpl=target_pattern,
-            use_chrome_cookies=use_chrome_cookies,
+            cookie_source=cookie_source,
             logger=logger,
         )
         entry_copy = copy.deepcopy(entry)
@@ -241,12 +244,21 @@ def _download_ytdlp_entry(
     raise RuntimeError("No downloadable video formats or image thumbnails found.")
 
 
-def _download_via_instaloader_shortcode(shortcode: str) -> list[Path]:
+def _display_path(path: Path) -> str:
+    """Return path relative to BASE_DIR when inside the repo, else full path."""
+    return str(path.relative_to(BASE_DIR)) if path.is_relative_to(BASE_DIR) else str(path)
+
+
+def _download_via_instaloader_shortcode(
+    shortcode: str,
+    output_dir: Path | str | None = None,
+) -> list[Path]:
     """Fallback anonymous download via instaloader for public photo/carousel posts."""
-    loader = _create_instaloader()
+    custom_dir = Path(output_dir) if output_dir is not None else None
+    loader = _create_instaloader(dirname_pattern=str(custom_dir) if custom_dir else None)
     post = instaloader.Post.from_shortcode(loader.context, shortcode)
     username = _sanitize_name(post.owner_username)
-    user_dir = DOWNLOADS_DIR / username
+    user_dir = custom_dir if custom_dir is not None else (DOWNLOADS_DIR / username)
     user_dir.mkdir(parents=True, exist_ok=True)
     date_str = post.date_utc.strftime("%Y-%m-%d")
 
@@ -260,45 +272,68 @@ def _download_via_instaloader_shortcode(shortcode: str) -> list[Path]:
     return created
 
 
-def download_from_url(url: str) -> list[Path]:
+def download_from_url(
+    url: str,
+    output_dir: Path | str | None = None,
+) -> list[Path]:
     """Download an Instagram reel, post, or carousel URL using yt-dlp.
 
-    Tries anonymous extraction first; if content is restricted, retries once
-    with Chrome browser cookies (never asks for or stores a password).
+    Tries anonymous extraction first; if content is restricted, retries with
+    Chrome browser cookies, then falls back to cookies.txt next to reelgrab.py
+    if Chrome cookie extraction fails (never asks for or stores a password).
     """
     if not IG_URL_RE.match(url):
         raise ValueError("Not a valid Instagram URL.")
 
     shortcode_hint = _extract_shortcode(url)
     info: dict | None = None
-    used_cookies = False
+    used_cookie_source: str | None = None
+    tried_auth = False
     last_error = ""
 
-    for try_cookies in (False, True):
+    def _try_extract(cookie_source: str | None) -> tuple[dict | None, str]:
         logger = _SilentYDLLogger()
-        opts = _build_ydl_options(use_chrome_cookies=try_cookies, logger=logger)
+        opts = _build_ydl_options(cookie_source=cookie_source, logger=logger)
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(url, download=False)
-            if info:
-                used_cookies = try_cookies
-                break
+                extracted = ydl.extract_info(url, download=False)
+            return extracted, ""
         except DownloadError as exc:
-            last_error = str(exc) or "; ".join(logger.errors)
-            if not try_cookies and _needs_browser_cookies(last_error):
-                print("  -> Content appears restricted; retrying with Chrome browser cookies...")
-                continue
-            break
+            return None, str(exc) or "; ".join(logger.errors)
         except Exception as exc:  # noqa: BLE001 - Chrome DB lock / DPAPI / network errors
-            last_error = str(exc)
-            break
+            return None, str(exc)
+
+    info, last_error = _try_extract(None)
+
+    if not info and _needs_browser_cookies(last_error):
+        tried_auth = True
+        print("  -> Content appears restricted; retrying with Chrome browser cookies...")
+        info, chrome_error = _try_extract("chrome")
+        if info:
+            used_cookie_source = "chrome"
+        else:
+            last_error = chrome_error or last_error
+            if COOKIES_FILE.exists():
+                print("  -> Chrome cookies failed; retrying with cookies.txt...")
+                info, file_error = _try_extract("file")
+                if info:
+                    used_cookie_source = "file"
+                else:
+                    last_error = file_error or last_error
 
     if not info:
         if shortcode_hint:
             try:
-                return _download_via_instaloader_shortcode(shortcode_hint)
+                return _download_via_instaloader_shortcode(shortcode_hint, output_dir=output_dir)
             except InstaloaderException:
                 pass
+        if tried_auth:
+            raise RuntimeError(
+                f"{last_error or 'Could not extract restricted media.'}\n"
+                "  [TIP] Either close Chrome completely and retry, OR export cookies.txt "
+                f"next to reelgrab.py ({COOKIES_FILE}) from Chrome using the "
+                '"Get cookies.txt LOCALLY" extension while logged into Instagram.'
+            )
         raise RuntimeError(last_error or "Could not extract media info from URL.")
 
     username = _sanitize_name(
@@ -306,7 +341,7 @@ def download_from_url(url: str) -> list[Path]:
     )
     shortcode = _sanitize_name(shortcode_hint or info.get("id") or "media")
     date_str = _format_upload_date(info)
-    user_dir = DOWNLOADS_DIR / username
+    user_dir = Path(output_dir) if output_dir is not None else (DOWNLOADS_DIR / username)
     user_dir.mkdir(parents=True, exist_ok=True)
 
     saved_files: list[Path] = []
@@ -317,11 +352,11 @@ def download_from_url(url: str) -> list[Path]:
         total = len(entries)
         for idx, entry in enumerate(entries, start=1):
             stem = f"{date_str}_{shortcode}_{idx}" if total > 1 else f"{date_str}_{shortcode}"
-            saved = _download_ytdlp_entry(entry, user_dir, stem, used_cookies)
+            saved = _download_ytdlp_entry(entry, user_dir, stem, used_cookie_source)
             saved_files.append(saved)
     else:
         stem = f"{date_str}_{shortcode}"
-        saved = _download_ytdlp_entry(info, user_dir, stem, used_cookies)
+        saved = _download_ytdlp_entry(info, user_dir, stem, used_cookie_source)
         saved_files.append(saved)
 
     _append_archive(username, shortcode)
@@ -350,7 +385,7 @@ def run_link_mode() -> None:
         print(f"\n[{idx}/{len(urls)}] Processing: {url}")
         try:
             saved_files = download_from_url(url)
-            rel_paths = [str(p.relative_to(BASE_DIR)) for p in saved_files]
+            rel_paths = [_display_path(p) for p in saved_files]
             print(f"  [OK] Saved ({len(rel_paths)} file{'s' if len(rel_paths) != 1 else ''}):")
             for rel in rel_paths:
                 print(f"       -> {rel}")
@@ -362,12 +397,12 @@ def run_link_mode() -> None:
     print(f"\nLink mode summary: {succeeded} succeeded, {failed} failed.")
 
 
-def _create_instaloader() -> instaloader.Instaloader:
+def _create_instaloader(dirname_pattern: str | None = None) -> instaloader.Instaloader:
     """Create an anonymous Instaloader configured for clean media-only downloads."""
     return instaloader.Instaloader(
         sleep=False,
         quiet=True,
-        dirname_pattern=str(DOWNLOADS_DIR / "{target}"),
+        dirname_pattern=dirname_pattern or str(DOWNLOADS_DIR / "{target}"),
         filename_pattern="{date_utc:%Y-%m-%d}_{shortcode}",
         download_pictures=True,
         download_videos=True,
@@ -437,7 +472,11 @@ def _prompt_post_limit() -> int:
         return DEFAULT_POST_LIMIT
 
 
-def download_profile_posts(username: str, limit: int = DEFAULT_POST_LIMIT) -> tuple[int, int, int]:
+def download_profile_posts(
+    username: str,
+    limit: int = DEFAULT_POST_LIMIT,
+    output_dir: Path | str | None = None,
+) -> tuple[int, int, int]:
     """Download up to `limit` latest posts from `username` anonymously.
 
     Returns (downloaded_count, skipped_count, failed_count).
@@ -446,12 +485,16 @@ def download_profile_posts(username: str, limit: int = DEFAULT_POST_LIMIT) -> tu
     if not clean_user:
         raise ValueError("Username cannot be empty.")
 
-    DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    user_dir = DOWNLOADS_DIR / clean_user
+    custom_dir = Path(output_dir) if output_dir is not None else None
+    if custom_dir is not None:
+        user_dir = custom_dir
+    else:
+        DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
+        user_dir = DOWNLOADS_DIR / clean_user
     user_dir.mkdir(parents=True, exist_ok=True)
 
     archived = _load_archive()
-    loader = _create_instaloader()
+    loader = _create_instaloader(dirname_pattern=str(custom_dir) if custom_dir else None)
 
     print(f"\nFetching profile '@{clean_user}' anonymously...")
     profile = _call_with_backoff(
@@ -506,9 +549,9 @@ def download_profile_posts(username: str, limit: int = DEFAULT_POST_LIMIT) -> tu
             downloaded += 1
             if saved:
                 for path in saved:
-                    print(f"  [OK] -> {path.relative_to(BASE_DIR)}")
+                    print(f"  [OK] -> {_display_path(path)}")
             else:
-                print(f"  [OK] -> downloads/{clean_user}/{date_str}_{shortcode}")
+                print(f"  [OK] -> {user_dir / f'{date_str}_{shortcode}'}")
         except Exception as exc:  # noqa: BLE001 - report and continue
             print(f"  [FAIL] {shortcode} -> {exc}")
             failed += 1
