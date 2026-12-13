@@ -70,6 +70,46 @@ reelgrab.py/
      [3] Exit
    ```
 
+## 🍪 Restricted Reels — the cookies.txt Setup (one time, 2 minutes)
+
+Public reels/posts download with **no login at all**. But some reels are
+restricted (login-walled) — for those, reelgrab.py needs proof you're logged
+into Instagram. It tries, in order:
+
+1. **Anonymous** download
+2. **Chrome cookies** (automatic — but only works while Chrome is fully closed,
+   because Chrome locks its cookie file while running)
+3. **`cookies.txt` file** next to `reelgrab.py` (works anytime, Chrome open or not)
+
+**Recommended: set up `cookies.txt` once and forget it.**
+
+1. Install the Chrome extension **"Get cookies.txt LOCALLY"** from the
+   [Chrome Web Store](https://chromewebstore.google.com/search/Get%20cookies.txt%20LOCALLY)
+2. Open [instagram.com](https://www.instagram.com) in Chrome and log in
+3. Click the extension icon → keep format **Netscape** → click **Export**
+4. Move the downloaded file into this project folder and name it exactly
+   **`cookies.txt`** (same folder as `reelgrab.py`)
+
+Done — restricted reels now download anytime.
+
+> ⚠️ **cookies.txt is your Instagram login in a file.** Never share it and
+> never commit it. This repo's `.gitignore` already blocks it from git.
+> Cookies expire after some weeks; if restricted downloads start failing
+> again, just re-export the same way.
+
+**Using Antigravity?** After cloning, paste this and it handles setup +
+remembers the behavior permanently:
+
+```text
+Set up this project: create a venv, install requirements.txt, verify
+reelgrab.py runs. Then learn this rule permanently: whenever I ask to
+download Instagram content, use reelgrab.py (never write a new
+downloader), and move downloads to my Windows Downloads folder.
+If a restricted reel fails, remind me to export cookies.txt using the
+"Get cookies.txt LOCALLY" Chrome extension (see README) and place it
+next to reelgrab.py.
+```
+
 ## 🤝 Share It / Use It in Antigravity
 
 Anyone can use this tool — it needs no account, no API key, and no password.
