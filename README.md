@@ -70,6 +70,26 @@ reelgrab.py/
      [3] Exit
    ```
 
+## 🤝 Share It / Use It in Antigravity
+
+Anyone can use this tool — it needs no account, no API key, and no password.
+
+**Manual setup (2 minutes):** clone the repo, `pip install -r requirements.txt`, run `python reelgrab.py`. That is all.
+
+**With Antigravity (or any AI coding agent):** open the cloned folder in Antigravity and paste:
+
+```text
+Set up and run this project: create a virtual environment, install
+requirements.txt into it, then run reelgrab.py and show me the menu.
+Do not modify reelgrab.py.
+```
+
+**One requirement for restricted/private-ish links:** be logged into Instagram in Chrome on the same machine. reelgrab.py reads Chrome's cookies for those links only — it never asks for, sees, or stores your password. Public reels/posts and public profiles work with no login at all.
+
+## ⚠️ Fair Use Note
+
+For personal archiving and offline viewing. Respect creators' rights and Instagram's terms — don't re-upload other people's content as your own, and keep the built-in pacing (it protects your account from rate limits).
+
 ## 👨‍💻 Author
 
 **Prasad Kumar Pradhan** — CSE (AI & ML) undergraduate at GITA Autonomous College, Bhubaneswar.
