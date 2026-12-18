@@ -7,8 +7,6 @@
 
 A clean, beginner-friendly Python CLI tool for downloading Instagram **reels**, **photo posts**, **carousels**, and **public profile feeds**. Built around `yt-dlp` (as a library) for direct link downloads and `instaloader` (anonymously, no login required) for batch profile archiving.
 
-Part of the **1000 Projects** series — Python CLI tools carry the `.py` suffix.
-
 ## ✨ Features
 
 - **Link Mode (`yt-dlp`)** — Paste one or more Instagram URLs (reels, posts, or carousels) separated by spaces or commas to download at best quality.
